@@ -50,14 +50,30 @@ def compose(*args, capture=False):
     return process.stdout
 
 
+def container_post(service, url, payload):
+    response = compose(
+        "exec", "-T", service, "curl", "-fsS", "-H", "Content-Type: application/json",
+        "--data", json.dumps(payload), url, capture=True,
+    )
+    return json.loads(response)
+
+
 def seed_vectors_ready():
     # Inspect the local container without publishing OpenSearch to the host.
-    count = compose(
-        "exec", "-T", "opensearch", "curl", "-fsS", "-H", "Content-Type: application/json",
-        "--data", '{"query":{"exists":{"field":"embedding"}}}',
-        "http://127.0.0.1:9200/example-news-v1/_count", capture=True,
-    )
-    return json.loads(count)["count"] >= 10
+    count = container_post("opensearch", "http://127.0.0.1:9200/example-news-v1/_count",
+                           {"query": {"exists": {"field": "embedding"}}})
+    return count["count"] >= 10
+
+
+def vector_scores(text):
+    vector, = container_post("embedding", "http://127.0.0.1:80/embed",
+                             {"inputs": [text], "truncate": True, "normalize": True})
+    response = container_post("opensearch", "http://127.0.0.1:9200/example-news-v1/_search", {
+        "_source": False,
+        "size": 5,
+        "query": {"knn": {"embedding": {"vector": vector, "k": 5}}},
+    })
+    return [(hit["_id"], round(hit["_score"], 4)) for hit in response["hits"]["hits"]]
 
 
 def comparison(base, timeout):
@@ -68,6 +84,7 @@ def comparison(base, timeout):
     wait_for(seed_vectors_ready, "the ten recent sample embeddings", timeout)
 
     sentence = "미국이 중국에 AI 칩을 못 팔게 하는 조치"
+    print("Vector scores before RRF (article ID, OpenSearch score):", vector_scores(sentence), flush=True)
     keyword = search(base, "BM25", sentence)
     hybrid = search(base, "HYBRID", sentence)
     assert keyword["mode"] == "bm25", keyword

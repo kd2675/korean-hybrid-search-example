@@ -30,7 +30,7 @@ done
 
 | 값 | 처리 방식 |
 | --- | --- |
-| `bm25` | 명시적으로 선택한 BM25 또는 정확한 필터 질의 |
+| `bm25` | BM25를 직접 선택했거나, 벡터를 끈 상태이거나, 단일 검색어·정확 조건으로 조회 |
 | `hybrid` | Nori/BM25와 BGE-M3 벡터 후보를 RRF로 결합 |
 | `bm25_fallback` | 하이브리드 검색 중 임베딩 또는 벡터 검색 오류가 발생해 BM25로 응답 |
 
@@ -59,7 +59,9 @@ python3 scripts/smoke.py
 python3 scripts/smoke.py --check-fallback
 ```
 
-검증은 샘플 벡터 색인이 끝난 뒤 같은 문장을 두 방식으로 검색합니다. 이어서 BGE-M3를 중단하고 `bm25_fallback` 응답, BM25와 동일한 결과, 전환 지표 증가, 모델 재시작 후 하이브리드 복구를 확인합니다. API 포트를 바꿨다면 스크립트에 `--url http://127.0.0.1:새포트`를 넘깁니다.
+검증은 샘플 벡터 색인이 끝난 뒤 같은 문장을 두 방식으로 검색합니다. RRF 결합 전 벡터 후보 점수도 출력합니다. 예제의 벡터 점수 하한은 `0.65`이며, `NEWS_SEARCH_MIN_VECTOR_SCORE`로 바꿔 결과 차이를 확인할 수 있습니다.
+
+장애 전환 검증에서는 BGE-M3를 중단하고 `bm25_fallback` 응답, BM25와 동일한 결과, 전환 지표 증가, 모델 재시작 후 하이브리드 복구를 확인합니다. API 포트를 바꿨다면 스크립트에 `--url http://127.0.0.1:새포트`를 넘깁니다.
 
 ```bash
 curl -fsS 'http://127.0.0.1:18081/actuator/metrics/news.search.responses?tag=mode:bm25_fallback'
