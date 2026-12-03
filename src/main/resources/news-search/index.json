@@ -1,0 +1,52 @@
+{
+  "settings": {
+    "index.knn": true,
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "tokenizer": {
+        "news_nori": {
+          "type": "nori_tokenizer",
+          "decompound_mode": "mixed"
+        }
+      },
+      "filter": {
+        "news_pos": {
+          "type": "nori_part_of_speech",
+          "stoptags": ["E", "IC", "J", "MAG", "MAJ", "MM", "SP", "SSC", "SSO", "SC", "SE", "XPN", "XSA", "XSN", "XSV", "UNA", "NA", "VSV"]
+        }
+      },
+      "analyzer": {
+        "news_korean": {
+          "type": "custom",
+          "tokenizer": "news_nori",
+          "filter": ["news_pos", "nori_readingform", "lowercase"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "newsId": {"type": "long"},
+      "title": {
+        "type": "text",
+        "analyzer": "news_korean",
+        "fields": {"literal": {"type": "text", "analyzer": "standard"}}
+      },
+      "content": {
+        "type": "text",
+        "analyzer": "news_korean",
+        "fields": {"literal": {"type": "text", "analyzer": "standard"}}
+      },
+      "pubDate": {"type": "date", "format": "strict_date_optional_time"},
+      "codes": {"type": "keyword"},
+      "scanAfter": {"type": "long", "index": false},
+      "embedding": {
+        "type": "knn_vector",
+        "dimension": 1024,
+        "method": {"name": "hnsw", "engine": "lucene", "space_type": "cosinesimil"}
+      }
+    }
+  }
+}

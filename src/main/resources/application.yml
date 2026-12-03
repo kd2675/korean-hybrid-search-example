@@ -1,0 +1,47 @@
+server:
+  port: ${SERVER_PORT:18081}
+  error:
+    include-message: never
+
+spring:
+  application:
+    name: korean-hybrid-search-example
+  datasource:
+    url: ${NEWS_DB_URL}
+    username: ${NEWS_DB_USER}
+    password: ${NEWS_DB_PASSWORD}
+    hikari:
+      read-only: true
+      maximum-pool-size: 8
+      connection-timeout: 2000
+  task:
+    scheduling:
+      pool:
+        size: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,newsIndex
+          show-details: always
+
+news:
+  search:
+    indexing-enabled: ${NEWS_SEARCH_INDEXING_ENABLED:true}
+    vector-enabled: ${NEWS_SEARCH_VECTOR_ENABLED:true}
+    open-search-url: ${NEWS_SEARCH_OPENSEARCH_URL:http://opensearch:9200}
+    embedding-url: ${NEWS_SEARCH_EMBEDDING_URL:http://embedding:80}
+    index: ${NEWS_SEARCH_INDEX:example-news-v1}
+    min-vector-score: ${NEWS_SEARCH_MIN_VECTOR_SCORE:0.75}
+    keyword-delay-ms: ${NEWS_SEARCH_KEYWORD_DELAY_MS:30000}
+    embedding-delay-ms: ${NEWS_SEARCH_EMBEDDING_DELAY_MS:3000}
+    embedding-query-timeout-ms: ${NEWS_SEARCH_EMBEDDING_QUERY_TIMEOUT_MS:2200}
+    embedding-half-batch: ${NEWS_SEARCH_EMBEDDING_HALF_BATCH:4}

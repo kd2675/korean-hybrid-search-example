@@ -1,0 +1,13 @@
+{
+  "description": "Fuse recent-news keyword and vector ranks",
+  "phase_results_processors": [
+    {
+      "score-ranker-processor": {
+        "combination": {
+          "technique": "rrf",
+          "rank_constant": 60
+        }
+      }
+    }
+  ]
+}

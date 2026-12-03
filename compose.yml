@@ -1,0 +1,86 @@
+name: korean-hybrid-search-example
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: example_news
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    command: ["--innodb-buffer-pool-size=128M"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./demo/seed.sql:/docker-entrypoint-initdb.d/01-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=demo-search-reader mysql -h 127.0.0.1 -u search_reader example_news -Nse 'SELECT COUNT(*) FROM NEWS'"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+      start_period: 15s
+
+  opensearch:
+    build:
+      context: deploy
+      dockerfile: Dockerfile.opensearch
+    environment:
+      cluster.name: korean-hybrid-search-example
+      discovery.type: single-node
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    volumes:
+      - search-index:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=2s"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+
+  embedding:
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.10}
+    environment:
+      MAX_BATCH_TOKENS: "2048"
+    command:
+      - --model-id
+      - BAAI/bge-m3
+      - --revision
+      - 5617a9f61b028005a4858fdac845db406aefb181
+      - --pooling
+      - cls
+      - --max-client-batch-size
+      - "8"
+    volumes:
+      - model-cache:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 36
+      start_period: 15s
+
+  search-api:
+    build: .
+    init: true
+    environment:
+      NEWS_DB_URL: jdbc:mysql://mysql:3306/example_news?connectionTimeZone=Asia/Seoul&sslMode=DISABLED
+      NEWS_DB_USER: search_reader
+      NEWS_DB_PASSWORD: demo-search-reader
+      NEWS_SEARCH_VECTOR_ENABLED: ${NEWS_SEARCH_VECTOR_ENABLED:-true}
+      NEWS_SEARCH_EMBEDDING_QUERY_TIMEOUT_MS: ${NEWS_SEARCH_EMBEDDING_QUERY_TIMEOUT_MS:-2200}
+    ports:
+      - "127.0.0.1:${SEARCH_PORT:-18081}:18081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18081/actuator/health/readiness"]
+      interval: 4s
+      timeout: 4s
+      retries: 24
+      start_period: 10s
+
+volumes:
+  mysql-data:
+  search-index:
+  model-cache:

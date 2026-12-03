@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Check the demo's search modes and optionally stop and restart its embedding service."""
+
+import argparse
+import json
+import subprocess
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def fetch(base, path, payload=None):
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = Request(base + path, data, {"Content-Type": "application/json"})
+    with urlopen(request, timeout=8) as response:
+        return json.load(response)
+
+
+def search(base, mode, text, **fields):
+    return fetch(base, "/api/news/search?mode=" + mode, {"text": text, **fields})
+
+
+def ids(response):
+    return [article["id"] for article in response["results"]]
+
+
+def wait_for(check, description, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            result = check()
+            if result:
+                return result
+        except (URLError, TimeoutError):
+            pass
+        time.sleep(2)
+    raise AssertionError("Timed out waiting for " + description)
+
+
+def compose(*args, capture=False):
+    process = subprocess.run(
+        ["docker", "compose", "-f", str(ROOT / "compose.yml"), *args],
+        cwd=ROOT, check=True, timeout=40, text=True, capture_output=capture,
+    )
+    return process.stdout
+
+
+def seed_vectors_ready():
+    # Inspect the local container without publishing OpenSearch to the host.
+    count = compose(
+        "exec", "-T", "opensearch", "curl", "-fsS", "-H", "Content-Type: application/json",
+        "--data", '{"query":{"exists":{"field":"embedding"}}}',
+        "http://127.0.0.1:9200/example-news-v1/_count", capture=True,
+    )
+    return json.loads(count)["count"] >= 10
+
+
+def comparison(base, timeout):
+    def ready():
+        return fetch(base, "/actuator/health/readiness")["status"] == "UP"
+
+    wait_for(ready, "the first keyword scan", timeout)
+    wait_for(seed_vectors_ready, "the ten recent sample embeddings", timeout)
+
+    sentence = "미국이 중국에 AI 칩을 못 팔게 하는 조치"
+    keyword = search(base, "BM25", sentence)
+    hybrid = search(base, "HYBRID", sentence)
+    assert keyword["mode"] == "bm25", keyword
+    assert hybrid["mode"] == "hybrid", hybrid
+    assert 1 not in ids(keyword) and 1 in ids(hybrid), (keyword, hybrid)
+
+    exact = search(base, "HYBRID", "삼성전자 메모리", requiredTerms=["HBM4"])
+    assert exact["mode"] == "bm25" and ids(exact) == [2], exact
+    print("PASS: BM25 and real hybrid retrieval differ on the same Korean sentence.", flush=True)
+    for response in (keyword, hybrid):
+        print(response["mode"], [(item["id"], item["title"]) for item in response["results"]], flush=True)
+    print("PASS: the exact HBM4 filter excludes HBM4E and articles older than seven days.", flush=True)
+
+
+def fallback_count(base):
+    try:
+        metric = fetch(base, "/actuator/metrics/news.search.responses?tag=mode:bm25_fallback")
+        return metric["measurements"][0]["value"]
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        return 0
+
+
+def check_fallback(base, timeout):
+    text = "삼성전자 메모리 양산"
+    keyword = search(base, "BM25", text)
+    assert ids(keyword), keyword
+    before = fallback_count(base)
+    try:
+        compose("stop", "embedding")
+        fallback = search(base, "HYBRID", text)
+        assert fallback["mode"] == "bm25_fallback" and ids(fallback) == ids(keyword), fallback
+        assert fallback_count(base) > before
+        print("PASS: stopped embeddings leave BM25 results available and increment the fallback metric.", flush=True)
+    finally:
+        compose("start", "embedding")
+
+    wait_for(lambda: search(base, "HYBRID", text)["mode"] == "hybrid", "hybrid search recovery", timeout)
+    print("PASS: hybrid search resumes after the embedding service restarts.", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", default="http://127.0.0.1:18081")
+    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--check-fallback", action="store_true", help="Stop and restart this demo's embedding container")
+    args = parser.parse_args()
+    if urlsplit(args.url).hostname not in {"127.0.0.1", "localhost", "::1"}:
+        parser.error("Use the loopback URL published by this demo's Compose project.")
+    base = args.url.rstrip("/")
+    comparison(base, args.timeout)
+    if args.check_fallback:
+        check_fallback(base, args.timeout)
+
+
+if __name__ == "__main__":
+    main()
