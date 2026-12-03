@@ -1,3 +1,4 @@
+SET NAMES utf8mb4;
 USE example_news;
 
 CREATE TABLE NEWS (

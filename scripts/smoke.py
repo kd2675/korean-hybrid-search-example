@@ -83,6 +83,13 @@ def comparison(base, timeout):
     wait_for(ready, "the first keyword scan", timeout)
     wait_for(seed_vectors_ready, "the ten recent sample embeddings", timeout)
 
+    exact = search(base, "HYBRID", "삼성전자 메모리", requiredTerms=["HBM4"])
+    assert exact["mode"] == "bm25" and ids(exact) == [2], exact
+    assert exact["results"][0]["title"] == "삼성전자, HBM4 메모리 양산 일정 공개", exact
+    nori = search(base, "BM25", "삼성전자 양산")
+    assert {2, 3} <= set(ids(nori)), nori
+    print("PASS: UTF-8 Korean titles survive indexing, and exact HBM4 excludes HBM4E and expired articles.", flush=True)
+
     sentence = "미국이 중국에 AI 칩을 못 팔게 하는 조치"
     print("Vector scores before RRF (article ID, OpenSearch score):", vector_scores(sentence), flush=True)
     keyword = search(base, "BM25", sentence)
@@ -91,12 +98,9 @@ def comparison(base, timeout):
     assert hybrid["mode"] == "hybrid", hybrid
     assert 1 not in ids(keyword) and 1 in ids(hybrid), (keyword, hybrid)
 
-    exact = search(base, "HYBRID", "삼성전자 메모리", requiredTerms=["HBM4"])
-    assert exact["mode"] == "bm25" and ids(exact) == [2], exact
     print("PASS: BM25 and real hybrid retrieval differ on the same Korean sentence.", flush=True)
     for response in (keyword, hybrid):
         print(response["mode"], [(item["id"], item["title"]) for item in response["results"]], flush=True)
-    print("PASS: the exact HBM4 filter excludes HBM4E and articles older than seven days.", flush=True)
 
 
 def fallback_count(base):
